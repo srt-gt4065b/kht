@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>스마트 출석 관리 시스템</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        body { font-family: 'Inter', 'Pretendard', sans-serif; background-color: #f8fafc; }
+        .status-btn.active-attendance { background-color: #10b981; color: white; border-color: #10b981; }
+        .status-btn.active-absence { background-color: #ef4444; color: white; border-color: #ef4444; }
+        .status-btn.active-tardy { background-color: #f59e0b; color: white; border-color: #f59e0b; }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <div class="max-w-4xl mx-auto">
+        <!-- 헤더 -->
+        <header class="mb-8 text-center">
+            <h1 class="text-3xl font-bold text-slate-800 flex justify-center items-center gap-2">
+                <i data-lucide="check-square" class="text-blue-600"></i>
+                출석 체크 시스템
+            </h1>
+            <p class="text-slate-500 mt-2">학생들의 출결 상태를 실시간으로 관리하세요.</p>
+        </header>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            <!-- 입력 폼 섹션 -->
+            <div class="lg:col-span-1">
+                <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+                    <h2 class="text-lg font-semibold mb-4 flex items-center gap-2">
+                        <i data-lucide="user-plus" class="w-5 h-5 text-blue-500"></i>
+                        정보 입력
+                    </h2>
+                    
+                    <div class="space-y-4">
+                        <div>
+                            <label class="block text-sm font-medium text-slate-700 mb-1">학생 이름</label>
+                            <input type="text" id="studentName" placeholder="이름을 입력하세요" 
+                                class="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition">
+                        </div>
+
+                        <div>
+                            <label class="block text-sm font-medium text-slate-700 mb-2">출결 상태</label>
+                            <div class="grid grid-cols-3 gap-2" id="statusGroup">
+                                <button onclick="selectStatus('출석', this)" class="status-btn py-2 text-sm font-medium border border-slate-200 rounded-lg hover:bg-slate-50 transition active-attendance">출석</button>
+                                <button onclick="selectStatus('결석', this)" class="status-btn py-2 text-sm font-medium border border-slate-200 rounded-lg hover:bg-slate-50 transition active-absence">결석</button>
+                                <button onclick="selectStatus('지각', this)" class="status-btn py-2 text-sm font-medium border border-slate-200 rounded-lg hover:bg-slate-50 transition active-tardy">지각</button>
+                            </div>
+                        </div>
+
+                        <button onclick="submitAttendance()" 
+                            class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 rounded-lg transition shadow-md flex justify-center items-center gap-2">
+                            <i data-lucide="save" class="w-5 h-5"></i>
+                            기록 저장
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 목록 표시 섹션 -->
+            <div class="lg:col-span-2">
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                    <div class="p-6 border-b border-slate-100 flex justify-between items-center">
+                        <h2 class="text-lg font-semibold flex items-center gap-2">
+                            <i data-lucide="list" class="w-5 h-5 text-blue-500"></i>
+                            최근 출결 현황
+                        </h2>
+                        <span id="totalCount" class="bg-blue-50 text-blue-600 text-xs font-bold px-2.5 py-1 rounded-full border border-blue-100">0명 기록됨</span>
+                    </div>
+                    
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left">
+                            <thead class="bg-slate-50 text-slate-500 text-sm uppercase font-medium">
+                                <tr>
+                                    <th class="px-6 py-4">시간</th>
+                                    <th class="px-6 py-4">이름</th>
+                                    <th class="px-6 py-4 text-center">상태</th>
+                                    <th class="px-6 py-4 text-right">관리</th>
+                                </tr>
+                            </thead>
+                            <tbody id="attendanceList" class="divide-y divide-slate-100">
+                                <!-- 데이터가 여기에 실시간으로 추가됩니다 -->
+                            </tbody>
+                        </table>
+                        <div id="emptyState" class="p-10 text-center text-slate-400">
+                            기록된 데이터가 없습니다.
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Firebase SDK 로드 (Modular v9+) -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+        import { getFirestore, collection, addDoc, onSnapshot, query, orderBy, serverTimestamp, deleteDoc, doc } 
+        from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+        // 🔥 Firebase 설정 - 본인의 설정값으로 교체하세요!
+        const firebaseConfig = {
+            apiKey: "AIzaSyCykAZ5N-n2_ngGvgl4GtTnh8fuUaSEr7Q",
+  authDomain: "test-572fb.firebaseapp.com",
+  projectId: "test-572fb",
+  storageBucket: "test-572fb.firebasestorage.app",
+  messagingSenderId: "1000782876190",
+  appId: "1:1000782876190:web:13e26f533fd22d8e30a80f"
+        };
+
+        // Firebase 초기화
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+        const attendanceCol = collection(db, "attendance");
+
+        let selectedStatus = "";
+
+        // 상태 선택 함수 (Global 스코프를 위해 window에 할당)
+        window.selectStatus = (status, btn) => {
+            selectedStatus = status;
+            document.querySelectorAll('.status-btn').forEach(b => {
+                b.className = "status-btn py-2 text-sm font-medium border border-slate-200 rounded-lg hover:bg-slate-50 transition";
+            });
+            const colorClass = status === '출석' ? 'active-attendance' : (status === '결석' ? 'active-absence' : 'active-tardy');
+            btn.classList.add(colorClass);
+        };
+
+        // 데이터 저장 함수
+        window.submitAttendance = async () => {
+            const name = document.getElementById('studentName').value;
+
+            if (!name) { alert("이름을 입력해주세요."); return; }
+            if (!selectedStatus) { alert("상태를 선택해주세요."); return; }
+
+            try {
+                await addDoc(attendanceCol, {
+                    name: name,
+                    status: selectedStatus,
+                    timestamp: serverTimestamp()
+                });
+                
+                // 입력폼 초기화
+                document.getElementById('studentName').value = "";
+                selectedStatus = "";
+                document.querySelectorAll('.status-btn').forEach(b => {
+                    b.className = "status-btn py-2 text-sm font-medium border border-slate-200 rounded-lg hover:bg-slate-50 transition";
+                });
+            } catch (e) {
+                console.error("데이터 저장 실패: ", e);
+            }
+        };
+
+        // 데이터 삭제 함수
+        window.deleteRecord = async (id) => {
+            if(confirm("이 기록을 삭제하시겠습니까?")) {
+                await deleteDoc(doc(db, "attendance", id));
+            }
+        };
+
+        // 실시간 데이터 수신 및 화면 표시
+        const q = query(attendanceCol, orderBy("timestamp", "desc"));
+        onSnapshot(q, (snapshot) => {
+            const listContainer = document.getElementById('attendanceList');
+            const emptyState = document.getElementById('emptyState');
+            const totalCount = document.getElementById('totalCount');
+            
+            listContainer.innerHTML = "";
+            totalCount.innerText = `${snapshot.size}명 기록됨`;
+
+            if (snapshot.empty) {
+                emptyState.style.display = "block";
+            } else {
+                emptyState.style.display = "none";
+                snapshot.forEach((doc) => {
+                    const data = doc.data();
+                    const date = data.timestamp ? data.timestamp.toDate().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) : '...';
+                    
+                    let badgeColor = "bg-slate-100 text-slate-600";
+                    if(data.status === '출석') badgeColor = "bg-green-100 text-green-700";
+                    if(data.status === '결석') badgeColor = "bg-red-100 text-red-700";
+                    if(data.status === '지각') badgeColor = "bg-amber-100 text-amber-700";
+
+                    const row = `
+                        <tr class="hover:bg-slate-50 transition">
+                            <td class="px-6 py-4 text-sm text-slate-500">${date}</td>
+                            <td class="px-6 py-4 font-medium text-slate-800">${data.name}</td>
+                            <td class="px-6 py-4 text-center">
+                                <span class="px-3 py-1 rounded-full text-xs font-bold ${badgeColor}">
+                                    ${data.status}
+                                </span>
+                            </td>
+                            <td class="px-6 py-4 text-right">
+                                <button onclick="deleteRecord('${doc.id}')" class="text-slate-400 hover:text-red-500 transition">
+                                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                </button>
+                            </td>
+                        </tr>
+                    `;
+                    listContainer.innerHTML += row;
+                });
+                lucide.createIcons(); // 동적 생성된 아이콘 초기화
+            }
+        });
+
+        // 초기 아이콘 로드
+        lucide.createIcons();
+    </script>
+</body>
+</html>
